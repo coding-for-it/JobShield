@@ -1,6 +1,6 @@
 # JobShield — Job Scam Detection & Analysis 🛡️
 
-A full-stack project in **Python, MySQL, a REST API and Streamlit** with two parts:
+A **FastAPI + MySQL** backend (REST API, JWT auth, an explainable rule engine) with a Streamlit front end and a data-analysis layer, in two parts:
 
 | Part | What it does |
 | :--- | :--- |
@@ -9,7 +9,7 @@ A full-stack project in **Python, MySQL, a REST API and Streamlit** with two par
 
 Part B turns the app into a data project: the rules are not just claimed to work, they are tested against labelled data (precision, recall, per-rule performance).
 
-**The two parts are connected.** What Part B measures sets the scoring weights of the live job-posting check in Part A (`POST /api/v1/verification/posting`) (see [Connecting Part B to Part A](#-connecting-part-b-to-part-a)). Full walkthrough: [`docs/how-it-all-fits.md`](docs/how-it-all-fits.md).
+**The two parts are connected.** What Part B measures sets the scoring weights of the live job-posting check in Part A (`POST /api/v1/verification/posting`); see [Connecting Part B to Part A](#-connecting-part-b-to-part-a). Full walkthrough: [`docs/how-it-all-fits.md`](docs/how-it-all-fits.md).
 
 ---
 
@@ -43,6 +43,9 @@ Streamlit UI ──HTTP──▶  FastAPI routes ──▶ Services (logic + SQL
                                                                      │
                        sql/analysis/*.sql  ◀─────────────────────────┤
                        Analytics API (/analytics/...) ──▶ Streamlit "Analytics" page
+
+                         ┌─ The link between them ──────────────────────────────┐
+ job_postings table ──▶ posting_service (measures fake rates) ──▶ weights used by POST /verification/posting
 ```
 
 ### Project structure
@@ -50,11 +53,11 @@ Streamlit UI ──HTTP──▶  FastAPI routes ──▶ Services (logic + SQL
 ```
 app/
   main.py, database.py       FastAPI app; MySQL connection + SQL helpers (plain PyMySQL, no ORM)
-  services/posting_service.py  reads Part B's tables, calibrates the weights, runs the posting check
   core/                      settings (.env), bcrypt + JWT, error format
   api/routes/                auth, users, companies, jobs, recruiters, verification, reports, analytics
   schemas/                   Pydantic request/response models
-  services/                  the SQL queries + logic for each feature (analytics_service.py = Part B queries)
+  services/                  the SQL queries + logic for each feature (analytics_service.py = Part B queries;
+                             posting_service.py = reads Part B's tables and runs the calibrated posting check)
   verification/              email/url/job/company analyzers, signal_detector, risk_engine,
                              posting_analyzer (applies the same rules to dataset postings)
                              posting_calibration + posting_checker (live posting check, weights measured from Part B)
@@ -71,8 +74,8 @@ sql/
   analysis/                  10 documented analysis queries (CTEs, window functions, joins, CASE)
 data/                        sample_job_postings_SYNTHETIC.csv (invented data, for testing only)
 streamlit_app/               login + pages: Dashboard, Verify Job, Verify Email, Companies, Reports, Analytics
-tests/                       86 pytest tests
-docs/                        architecture, database, API cheatsheet, findings template, interview guides
+tests/                       127 pytest tests
+docs/                        architecture, database, API cheatsheet, findings, how-it-all-fits, interview guides
 ```
 
 ---
@@ -139,7 +142,14 @@ python -m etl.load_postings --csv data/fake_job_postings.csv
 python -m etl.run_analysis
 python -m etl.keyword_audit
 ```
-Loading takes a few seconds. It prints rows read, duplicates removed and fake postings found. Loading again replaces the previous data, so it is safe to repeat.
+Loading takes a few seconds. It prints rows read, duplicates removed and fake postings found, and the last lines show the weights the live posting check now uses. Loading again replaces the previous data, so it is safe to repeat.
+
+> **Error `Table 'jobshield.posting_signals' doesn't exist`?** Your database was created before Part B existed, so the two Part B tables are missing. Create them (this only touches `job_postings` and `posting_signals`, never your Part A data):
+> ```sql
+> mysql -u root -p
+> source sql/analytics_schema.sql
+> ```
+> No `mysql` command on Windows? Run `sql/analytics_schema.sql` from MySQL Workbench instead.
 4. Open the **Analytics** page in Streamlit. The results are written up in `docs/findings.md`.
 
 The loader expects the Kaggle columns (`job_id, title, location, department, salary_range, company_profile, description, requirements, benefits, telecommuting, has_company_logo, has_questions, employment_type, required_experience, required_education, industry, function, fraudulent`). Only `title`, `description` and `fraudulent` are mandatory. It prints a clear message if something is wrong, and it refuses to guess a missing label.
@@ -215,7 +225,7 @@ docker compose exec backend python -m etl.load_postings
 ```bash
 pytest -v
 ```
-127 tests (57 for Parts A and B, 29 for the posting check, 41 for the fixes from the full-project review). They use a **separate** database called `jobshield_test` (created from the files in `sql/`), so your real data is never touched. The analytics tests use a small hand-built dataset with known answers, so exact precision and recall values are asserted.
+127 tests (57 for Parts A and B, 29 for the posting check, 41 for URL safety and regression fixes). They use a **separate** database called `jobshield_test` (created from the files in `sql/`), so your real data is never touched. The analytics tests use a small hand-built dataset with known answers, so exact precision and recall values are asserted.
 
 ---
 
@@ -244,6 +254,8 @@ pytest -v
 **Levels:** 0–24 `LOW` · 25–49 `MODERATE` · 50–74 `HIGH` · 75–100 `VERY_HIGH`
 
 The weights are my own first guesses, written before looking at any data. Part B measures whether they hold up.
+
+The two `NO_COMPANY_*` / `NO_SCREENING_QUESTIONS` rows are the fixed weights `PostingAnalyzer` uses for the Part B evaluation. The **live posting check** (`POST /api/v1/verification/posting`) does not use them: it uses weights measured from the loaded dataset (defaults 19 / 17 / 5), which you can see at `GET /api/v1/analytics/calibration`.
 
 ---
 
