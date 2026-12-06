@@ -1,6 +1,8 @@
+import logging
+
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
-from app.core.config import settings
+from app.core.config import settings, DEFAULT_DEV_JWT_SECRET
 from app.core.exceptions import (
     CustomAPIException,
     custom_api_exception_handler,
@@ -8,6 +10,12 @@ from app.core.exceptions import (
     generic_exception_handler
 )
 from app.api.router import api_router
+
+if settings.JWT_SECRET_KEY == DEFAULT_DEV_JWT_SECRET:
+    logging.getLogger("jobshield").warning(
+        "JWT_SECRET_KEY is the public development default. Set your own secret in .env before "
+        "sharing or deploying this app, otherwise anyone can forge login tokens."
+    )
 
 app = FastAPI(
     title=settings.PROJECT_NAME,

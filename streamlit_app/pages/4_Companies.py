@@ -7,7 +7,10 @@ st.title("🏢 Verified Companies Directory")
 st.write("Explore company domain records and verify official corporate websites.")
 
 search_query = st.text_input("Search Company by Name or Domain", placeholder="e.g. techcorp.com")
-res = APIClient.list_companies(page=1, limit=10, domain=search_query if search_query else None)
+if search_query.strip():
+    res = APIClient.search_companies(search_query.strip(), page=1, limit=10)   # matches name, domain or description
+else:
+    res = APIClient.list_companies(page=1, limit=10)
 
 if res["status_code"] == 200:
     data = res["data"]
@@ -32,4 +35,4 @@ if res["status_code"] == 200:
                     st.warning("⚠️ Unverified Domain")
             st.divider()
 else:
-    st.error("Failed to load companies directory from backend.")
+    st.error("Failed to load companies directory from backend. Is the API running?")

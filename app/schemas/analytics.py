@@ -53,3 +53,23 @@ class ThresholdRow(BaseModel):
     true_positives: int
     precision_pct: Optional[float] = None
     recall_pct: Optional[float] = None
+
+
+class CalibrationRule(BaseModel):
+    signal_type: str
+    impact: int                          # points this rule adds in the live posting check
+    source: str                          # "dataset" = measured, "default" = from docs/findings.md
+    postings_flagged: int
+    fraud_flagged: int
+    fraud_rate_pct: Optional[float] = None
+    lift: Optional[float] = None
+
+
+class CalibrationResponse(BaseModel):
+    source: str                          # "dataset" or "defaults"
+    datasets: List[str]
+    total_postings: int
+    fraud_postings: int
+    fraud_rate_pct: Optional[float] = None
+    note: str
+    rules: List[CalibrationRule]

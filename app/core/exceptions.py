@@ -31,7 +31,7 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
     loc = " -> ".join([str(l) for l in first_error.get("loc", [])])
     
     return JSONResponse(
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        status_code=422,
         content={
             "success": False,
             "error": {

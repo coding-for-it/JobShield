@@ -72,6 +72,29 @@ class APIClient:
             return {"status_code": 500, "data": {"error": {"message": str(e)}}}
 
     @classmethod
+    def list_companies(cls, page: int = 1, limit: int = 10, domain: Optional[str] = None) -> Dict[str, Any]:
+        """Public endpoint (no login needed): paginated list, optionally filtered by domain."""
+        url = f"{API_BASE_URL}/companies"
+        params: Dict[str, Any] = {"page": page, "limit": limit}
+        if domain:
+            params["domain"] = domain
+        try:
+            response = httpx.get(url, params=params, timeout=5.0)
+            return {"status_code": response.status_code, "data": response.json()}
+        except Exception as e:
+            return {"status_code": 500, "data": {"error": {"message": str(e)}}}
+
+    @classmethod
+    def search_companies(cls, q: str, page: int = 1, limit: int = 10) -> Dict[str, Any]:
+        """Public endpoint: search by name, domain or description."""
+        url = f"{API_BASE_URL}/companies/search"
+        try:
+            response = httpx.get(url, params={"q": q, "page": page, "limit": limit}, timeout=5.0)
+            return {"status_code": response.status_code, "data": response.json()}
+        except Exception as e:
+            return {"status_code": 500, "data": {"error": {"message": str(e)}}}
+
+    @classmethod
     def get_verification_history(cls, token: str) -> Dict[str, Any]:
         url = f"{API_BASE_URL}/verification/history"
         try:
@@ -128,3 +151,18 @@ class APIClient:
     @classmethod
     def analytics_threshold_sweep(cls, token: str) -> Dict[str, Any]:
         return cls._analytics_get(token, "threshold-sweep")
+
+    # ---------- job posting check + calibration (Part B -> Part A link) ----------
+
+    @classmethod
+    def verify_posting(cls, token: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+        url = f"{API_BASE_URL}/verification/posting"
+        try:
+            response = httpx.post(url, json=payload, headers=cls._get_headers(token), timeout=15.0)
+            return {"status_code": response.status_code, "data": response.json()}
+        except Exception as e:
+            return {"status_code": 500, "data": {"error": {"message": str(e)}}}
+
+    @classmethod
+    def analytics_calibration(cls, token: str) -> Dict[str, Any]:
+        return cls._analytics_get(token, "calibration")

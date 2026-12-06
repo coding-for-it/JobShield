@@ -16,7 +16,7 @@ This document contains interview cheat sheets, system explanations, and **50 str
 > "Architecturally, JobShield is designed as an API-first monolith adhering to clean layered principles. The entry point is a FastAPI application enforcing JWT bearer authentication through FastAPI's `Depends(get_current_user)` dependency injection mechanism. 
 > Request bodies and path parameters are validated by Pydantic v2 schemas. Database access uses plain parameterized SQL through PyMySQL: each request gets one MySQL connection, services run the queries, and I commit explicitly so multi-step saves are one transaction. 
 > The core business logic resides in the verification engine. When an email or job URL is submitted, dedicated analyzers (`EmailAnalyzer`, `JobAnalyzer`, `URLAnalyzer`, `CompanyAnalyzer`) extract domain properties and text triggers. `SignalDetector` compiles signals with severity and score impacts, which `RiskEngine` calculates into a clamped 0-100 risk score and risk level (`LOW`, `MODERATE`, `HIGH`, `VERY_HIGH`). 
-> To demonstrate strict client-server decoupling, the Streamlit UI interacts with FastAPI strictly through HTTP REST calls via an `APIClient`. The backend has 57 pytest test cases that run against a separate `jobshield_test` MySQL database, and it can be started with Docker Compose."
+> To demonstrate strict client-server decoupling, the Streamlit UI interacts with FastAPI strictly through HTTP REST calls via an `APIClient`. The backend has 127 pytest test cases that run against a separate `jobshield_test` MySQL database, and it can be started with Docker Compose."
 
 ---
 
@@ -272,7 +272,7 @@ Pydantic guarantees input data parsing and type safety at runtime. Request schem
 - **Follow-up**: *Why not SQLite for tests?* (SQL differs between databases; testing on the same engine as production finds real problems.)
 
 #### Q50. What test coverage was achieved in JobShield?
-- **Answer**: 57 test cases covering Auth, Companies CRUD, Jobs CRUD, Verification signal calculation, Risk scoring, Reports, the data-cleaning (ETL) functions, the posting rule analyzer, and the analytics endpoints.
+- **Answer**: 127 test cases covering Auth, Companies CRUD, Jobs CRUD, Verification signal calculation, Risk scoring, Reports, the data-cleaning (ETL) functions, the posting rule analyzer, and the analytics endpoints.
 
 ---
 

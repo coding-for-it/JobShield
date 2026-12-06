@@ -5,6 +5,15 @@ from app.utils.validators import extract_domain, get_base_domain
 
 
 class URLAnalyzer:
+    # Real companies often post jobs on these platforms, so a job URL on one of them must NOT be
+    # treated as "domain does not match the company".
+    KNOWN_JOB_PLATFORMS = {
+        "linkedin.com", "naukri.com", "indeed.com", "glassdoor.com", "monster.com", "foundit.in",
+        "shine.com", "instahyre.com", "wellfound.com", "ziprecruiter.com", "greenhouse.io", "lever.co",
+        "myworkdayjobs.com", "workday.com", "smartrecruiters.com", "ashbyhq.com", "icims.com",
+        "jobvite.com", "bamboohr.com", "recruitee.com", "breezy.hr", "workable.com", "indeed.co.in",
+    }
+
     SUSPICIOUS_KEYWORDS = [
         "login-verify", "account-update", "secure-job", "free-job",
         "quick-money", "earn-daily", "payment-fee", "registration-fee",
@@ -33,11 +42,18 @@ class URLAnalyzer:
         is_https = parsed.scheme == "https"
         is_ip_address = bool(re.match(r"^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$", hostname))
         
+        # Garbage such as "not a url at all", "nonsense" or "http://" used to count as a valid URL
+        if not hostname or " " in hostname or not (is_ip_address or "." in hostname):
+            return {"valid": False, "reason": "The address does not contain a valid host name (for example example.com)."}
+
         domain = extract_domain(url_str)
         base_domain = get_base_domain(domain) if domain else None
 
-        # Check subdomains depth
-        subdomains_count = len(hostname.split(".")) - 2 if hostname and not is_ip_address else 0
+        # Check subdomains depth (labels in front of the registrable domain, so .co.in is handled)
+        if hostname and not is_ip_address and base_domain:
+            subdomains_count = max(0, len(hostname.split(".")) - len(base_domain.split(".")))
+        else:
+            subdomains_count = 0
         excessive_subdomains = subdomains_count > 2
 
         # Check length
@@ -48,7 +64,8 @@ class URLAnalyzer:
 
         # Check domain mismatch if expected company domain provided
         domain_mismatch = False
-        if expected_company_domain and base_domain:
+        on_job_platform = base_domain in cls.KNOWN_JOB_PLATFORMS if base_domain else False
+        if expected_company_domain and base_domain and not on_job_platform:
             expected_base = get_base_domain(expected_company_domain)
             if expected_base and expected_base != base_domain:
                 domain_mismatch = True
@@ -61,9 +78,11 @@ class URLAnalyzer:
             "base_domain": base_domain,
             "is_https": is_https,
             "is_ip_address": is_ip_address,
+            "subdomains_count": subdomains_count,
             "excessive_subdomains": excessive_subdomains,
             "is_excessive_length": is_excessive_length,
             "found_keywords": found_keywords,
             "domain_mismatch": domain_mismatch,
+            "on_job_platform": on_job_platform,
             "expected_company_domain": expected_company_domain
         }

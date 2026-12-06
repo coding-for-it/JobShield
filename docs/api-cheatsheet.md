@@ -213,3 +213,19 @@ GET /api/v1/analytics/summary?threshold=25
   "precision_pct": ..., "recall_pct": ..., "accuracy_pct": ..., "always_real_accuracy_pct": ... }
 ```
 `precision_pct` is `null` when nothing is flagged (undefined, not zero).
+
+| `/analytics/calibration` | none | the weights the live posting check uses (`source` is `dataset` or `defaults`), with the numbers behind each rule |
+
+---
+
+## Verification endpoints (all need `Authorization: Bearer <token>`)
+
+| Endpoint | Body (main fields) | Notes |
+| :--- | :--- | :--- |
+| `POST /verification/email` | `sender_email`, `subject`, `body`, `company_name`; optional `sender_name`, `company_website` | domain mismatch uses base domains (`.co.in` / `.co.uk` aware) |
+| `POST /verification/job` | `job_url`, optional `company_name` | if the company is known, the URL is compared with its domain; private/internal addresses are refused |
+| `POST /verification/company` | `company_name`, `website` | private/internal addresses are refused ("Not checked" in the evidence) |
+| `POST /verification/posting` | `title`, `description`, optional `requirements`, `benefits`, `company_name`, and `has_company_profile` / `has_company_logo` / `has_screening_questions` (`true` / `false` / `null` = unknown) | structure rules are weighted from the loaded labelled dataset (see `/analytics/calibration`) |
+| `GET /verification/history` | none | your past checks, newest first |
+
+Recruiter endpoints (`GET /recruiters/{id}`, `GET /companies/{id}/recruiters`) now require a login because they return e-mail addresses.

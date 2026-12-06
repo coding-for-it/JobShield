@@ -16,7 +16,7 @@ class RecruiterService:
         domain = extract_domain(recruiter_in.email)
         if not domain:
             raise CustomAPIException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=422,
                 code="INVALID_EMAIL_DOMAIN",
                 message="Could not extract valid domain from recruiter email.",
             )

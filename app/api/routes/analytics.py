@@ -7,9 +7,10 @@ from pymysql.connections import Connection
 from app.api.deps import get_current_user
 from app.database import get_db
 from app.schemas.analytics import (
-    AnalyticsSummary, FraudByRow, FeatureRow, RulePerformanceRow, ThresholdRow,
+    AnalyticsSummary, CalibrationResponse, FraudByRow, FeatureRow, RulePerformanceRow, ThresholdRow,
 )
 from app.services.analytics_service import AnalyticsService
+from app.services.posting_service import PostingService
 
 # All analytics endpoints need a login token (same rule as the verification endpoints).
 router = APIRouter(prefix="/analytics", tags=["Analytics"], dependencies=[Depends(get_current_user)])
@@ -57,3 +58,9 @@ def get_rule_performance(db: Connection = Depends(get_db)):
 def get_threshold_sweep(db: Connection = Depends(get_db)):
     """Precision and recall at several flag thresholds."""
     return AnalyticsService.threshold_sweep(db)
+
+
+@router.get("/calibration", response_model=CalibrationResponse)
+def get_calibration(db: Connection = Depends(get_db)):
+    """The rule weights the live job-posting check is using right now, and where they came from."""
+    return PostingService.get_calibration(db).to_dict()

@@ -9,6 +9,8 @@ A full-stack project in **Python, MySQL, a REST API and Streamlit** with two par
 
 Part B turns the app into a data project: the rules are not just claimed to work, they are tested against labelled data (precision, recall, per-rule performance).
 
+**The two parts are connected.** What Part B measures sets the scoring weights of the live job-posting check in Part A (`POST /api/v1/verification/posting`) (see [Connecting Part B to Part A](#-connecting-part-b-to-part-a)). Full walkthrough: [`docs/how-it-all-fits.md`](docs/how-it-all-fits.md).
+
 ---
 
 ## 📌 Problem
@@ -48,12 +50,15 @@ Streamlit UI ──HTTP──▶  FastAPI routes ──▶ Services (logic + SQL
 ```
 app/
   main.py, database.py       FastAPI app; MySQL connection + SQL helpers (plain PyMySQL, no ORM)
+  services/posting_service.py  reads Part B's tables, calibrates the weights, runs the posting check
   core/                      settings (.env), bcrypt + JWT, error format
   api/routes/                auth, users, companies, jobs, recruiters, verification, reports, analytics
   schemas/                   Pydantic request/response models
   services/                  the SQL queries + logic for each feature (analytics_service.py = Part B queries)
   verification/              email/url/job/company analyzers, signal_detector, risk_engine,
                              posting_analyzer (applies the same rules to dataset postings)
+                             posting_calibration + posting_checker (live posting check, weights measured from Part B)
+                             safe_http (fetches user-supplied URLs safely: blocks private/internal addresses)
 etl/
   clean.py                   cleaning functions (pandas)
   load_postings.py           CSV -> clean -> score -> MySQL
@@ -65,8 +70,8 @@ sql/
   analytics_schema.sql       Part B tables (job_postings, posting_signals)
   analysis/                  10 documented analysis queries (CTEs, window functions, joins, CASE)
 data/                        sample_job_postings_SYNTHETIC.csv (invented data, for testing only)
-streamlit_app/               login + pages: Dashboard, Verify Job, Verify Email, Reports, Analytics
-tests/                       57 pytest tests
+streamlit_app/               login + pages: Dashboard, Verify Job, Verify Email, Companies, Reports, Analytics
+tests/                       86 pytest tests
 docs/                        architecture, database, API cheatsheet, findings template, interview guides
 ```
 
@@ -126,9 +131,9 @@ Then open the **Analytics** page in Streamlit.
 1. Download the **"Real / Fake Job Posting Prediction"** dataset from Kaggle (EMSCAD, University of the Aegean). Kaggle gives you a file called `archive.zip`. Cite the source in your write-up and follow Kaggle's terms. The dataset is not included in this project, so each person downloads their own copy.
 2. Unzip it. Inside is one file, `fake_job_postings.csv` (about 50 MB). Put it in the project's **`data/`** folder so the path is:
 ```
-TrustHire/data/fake_job_postings.csv
+JobShield/data/fake_job_postings.csv
 ```
-3. Load and analyse (run from the `TrustHire` folder, with MySQL running and the three SQL files already loaded):
+3. Load and analyse (run from the `JobShield` folder, with MySQL running and the three SQL files already loaded):
 ```bash
 python -m etl.load_postings --csv data/fake_job_postings.csv
 python -m etl.run_analysis
@@ -172,6 +177,31 @@ The loader expects the Kaggle columns (`job_id, title, location, department, sal
 
 ---
 
+## 🔗 Connecting Part B to Part A
+
+Part B measured which posting details really predict fraud. Part A now uses those measurements.
+
+**New endpoint:** `POST /api/v1/verification/posting` (try it in the API docs at `http://127.0.0.1:8000/docs`; there is no Streamlit page for it).
+You paste a posting and answer three questions (company profile? logo? screening questions? each Yes / No / Don't know).
+
+```
+labelled dataset ──ETL──▶ job_postings table ──▶ posting_service (one GROUP BY query)
+                                                        │  measures: how often is a posting fake when it has no profile / no logo / no questions?
+                                                        ▼
+                          points per rule = round(10 × log2(lift)),   lift = fake rate with the property ÷ overall fake rate
+                                                        ▼
+ pasted posting ──▶ PostingChecker (calibrated structure rules + fixed text rules) ──▶ RiskEngine ──▶ saved + returned
+```
+
+- **Weights are measured, not guessed.** `GET /api/v1/analytics/calibration` shows the points in use and where they came from.
+- **Safe fallbacks.** No real dataset loaded, only the SYNTHETIC sample loaded, or the analytics tables missing: the check still works with default weights taken from `docs/findings.md` (profile 19, logo 17, questions 5). Invented data is never used to set weights.
+- **Text rules fixed using Part B's findings.** Fee phrases match whole words and ignore negations ("no registration fee"); the noisy words (`crypto`, `bitcoin`, `wire transfer`, `gift card`, `send money`) are not used on postings.
+- **Evidence, not just a score.** The summary says how many labelled postings looked exactly like this one and what share were fake.
+- **Nothing in Part B changed.** `PostingAnalyzer` and the ten SQL queries are untouched, so every number in `docs/findings.md` still reproduces.
+- After `python -m etl.load_postings ...` the loader prints the weights the live check will now use. With the real Kaggle file they should come out as 19 / 17 / 5, which doubles as a check that you reproduced `docs/findings.md`.
+
+---
+
 ## 🐳 Docker (optional)
 ```bash
 docker compose up --build
@@ -185,7 +215,7 @@ docker compose exec backend python -m etl.load_postings
 ```bash
 pytest -v
 ```
-57 tests. They use a **separate** database called `jobshield_test` (created from the files in `sql/`), so your real data is never touched. The analytics tests use a small hand-built dataset with known answers, so exact precision and recall values are asserted.
+127 tests (57 for Parts A and B, 29 for the posting check, 41 for the fixes from the full-project review). They use a **separate** database called `jobshield_test` (created from the files in `sql/`), so your real data is never touched. The analytics tests use a small hand-built dataset with known answers, so exact precision and recall values are asserted.
 
 ---
 
@@ -199,6 +229,10 @@ pytest -v
 | `SECURITY_DEPOSIT` | CRITICAL | +20 |
 | `DOMAIN_MISMATCH` (sender vs company website) | HIGH | +15 |
 | `SUSPICIOUS_URL` (Telegram/WhatsApp/shortener, bad job URL) | HIGH | +15 |
+| `SUSPICIOUS_URL` (job URL is a raw IP / private address) | HIGH | +20 |
+| `DOMAIN_MISMATCH` (job URL vs the named company's domain; job platforms such as LinkedIn or Lever are exempt) | MEDIUM | +10 |
+| `SUSPICIOUS_URL` (scam words in the URL) | MEDIUM | +10 |
+| `SUSPICIOUS_URL` (very long URL, many subdomains) | LOW | +5 each |
 | `PERSONAL_EMAIL` (Gmail / Yahoo ...) | MEDIUM | +10 |
 | `URGENT_LANGUAGE` | MEDIUM | +10 |
 | `NO_INTERVIEW_SELECTION` | HIGH | +10 |
@@ -220,3 +254,7 @@ The weights are my own first guesses, written before looking at any data. Part B
 4. If you tune the weights on the same data you evaluate on, the results look better than they are. Hold out part of the data for the final check (see `docs/analytics-guide.md`).
 5. An HTTPS website does not prove a company is genuine, and some sites block automated requests.
 6. User reports start as `PENDING`; there is no admin review screen yet, and any logged-in user can edit companies and jobs (no roles).
+7. The posting check adds the weights of profile, logo and questions, which overlap heavily, so it double-counts slightly. The "how many postings looked exactly like this one" sentence in the summary is the more accurate evidence.
+8. Fetching user-supplied URLs is protected against private and internal addresses (`app/verification/safe_http.py`: http/https only, every resolved address must be public, redirects re-checked, 1 MB cap). It does not defend against DNS rebinding, and there is no rate limiting.
+9. Domain matching knows common multi-part suffixes (`.co.in`, `.co.uk`, ...) from a short list, not the full Public Suffix List.
+10. Before sharing or deploying: set your own `JWT_SECRET_KEY` (the app logs a warning while the public dev default is in use) and remove the seeded demo account `user@example.com`.

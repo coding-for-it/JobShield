@@ -2,6 +2,9 @@ from typing import List, Dict, Any, Tuple
 
 
 class RiskEngine:
+    # every signal that means "the other side wants money from the candidate"
+    MONEY_SIGNAL_TYPES = frozenset({"REGISTRATION_FEE", "TRAINING_FEE", "SECURITY_DEPOSIT", "PAYMENT_REQUEST"})
+
     @classmethod
     def calculate_risk_score(cls, signals: List[Dict[str, Any]]) -> Tuple[int, str, str, List[str]]:
         """
@@ -38,7 +41,7 @@ class RiskEngine:
 
         # Generate Recommended Actions
         recommended_actions = []
-        if any("FEE" in s.get("signal_type", "") or "PAYMENT" in s.get("signal_type", "") for s in signals):
+        if any(s.get("signal_type") in cls.MONEY_SIGNAL_TYPES for s in signals):
             recommended_actions.append("DO NOT send money, pay registration fees, or transfer cryptocurrency for job placement.")
         if any(s.get("signal_type") == "PERSONAL_EMAIL" for s in signals):
             recommended_actions.append("Contact the company directly through their official website contact page to verify the recruiter's identity.")

@@ -133,6 +133,25 @@ def read_csv(path: Path) -> pd.DataFrame:
         return pd.read_csv(path, encoding="latin-1")
 
 
+def _print_live_calibration() -> None:
+    """Part B -> Part A link: show the weights the live job-posting check now uses.
+    Preview only: the data is already loaded, so a problem here must never fail the load."""
+    try:
+        from app.services.posting_service import PostingService
+        conn = get_connection()
+        try:
+            calibration = PostingService.get_calibration(conn)
+        finally:
+            conn.close()
+    except Exception as err:
+        print(f"\n(could not preview the live-check weights: {err})")
+        return
+    print(f"\nThe live job-posting check now uses these weights ({calibration.source}):")
+    for rule in calibration.rules.values():
+        print(f"  {rule.signal_type:<24} +{rule.impact:>2} points   [{rule.source}]")
+    print(f"  {calibration.note}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Load a labelled job-posting CSV into MySQL.")
     parser.add_argument("--csv", type=Path, default=DEFAULT_CSV, help="path to the CSV file")
@@ -168,6 +187,7 @@ def main() -> int:
     print(f"  signals stored       : {stats['signals_inserted']}")
     print(f"  values shortened     : {stats['values_truncated']}")
     print(f"  flagged (score >= 25): {stats['flagged_at_25']}")
+    _print_live_calibration()
     return 0
 
 

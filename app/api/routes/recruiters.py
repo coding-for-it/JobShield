@@ -20,12 +20,20 @@ def create_recruiter(
 
 
 @router.get("/recruiters/{recruiter_id}", response_model=RecruiterResponse)
-def get_recruiter(recruiter_id: int, db: Connection = Depends(get_db)):
-    """Retrieve details for a specific recruiter by ID."""
+def get_recruiter(
+    recruiter_id: int,
+    db: Connection = Depends(get_db),
+    current_user: dict = Depends(get_current_user)
+):
+    """Retrieve details for a specific recruiter by ID (login required: it contains an email address)."""
     return RecruiterService.get_recruiter(db, recruiter_id)
 
 
 @router.get("/companies/{company_id}/recruiters", response_model=List[RecruiterResponse])
-def get_company_recruiters(company_id: int, db: Connection = Depends(get_db)):
-    """Get all registered recruiters for a specific company."""
+def get_company_recruiters(
+    company_id: int,
+    db: Connection = Depends(get_db),
+    current_user: dict = Depends(get_current_user)
+):
+    """Get all registered recruiters for a specific company (login required: they contain email addresses)."""
     return RecruiterService.get_recruiters_by_company(db, company_id)
