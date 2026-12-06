@@ -13,6 +13,14 @@ if "token" not in st.session_state:
 if "user" not in st.session_state:
     st.session_state.user = None
 
+# A token without a user profile (partial or stale session) must never reach the logged-in screen
+if st.session_state.token and not st.session_state.user:
+    me = APIClient.get_me(st.session_state.token)
+    if me["status_code"] == 200:
+        st.session_state.user = me["data"]
+    else:
+        st.session_state.token = None      # expired or invalid token: show the login form again
+
 st.title("🛡️ JobShield — Job & Company Verification Platform")
 st.markdown("##### *Evidence-Based Job Scam & Recruiter Fraud Risk Assessment*")
 st.divider()
@@ -30,12 +38,18 @@ if not st.session_state.token:
             if submit:
                 res = APIClient.login(email, password)
                 if res["status_code"] == 200:
-                    st.session_state.token = res["data"]["access_token"]
-                    user_res = APIClient.get_me(st.session_state.token)
+                    token = res["data"]["access_token"]
+                    user_res = APIClient.get_me(token)
                     if user_res["status_code"] == 200:
+                        # only now is the user really logged in: token AND profile are both stored
+                        st.session_state.token = token
                         st.session_state.user = user_res["data"]
                         st.success(f"Welcome back, {st.session_state.user['name']}!")
                         st.rerun()
+                    else:
+                        why = user_res.get("data", {}).get("error", {}).get("message", "unknown error")
+                        st.error(f"Logged in, but your profile could not be loaded "
+                                 f"(HTTP {user_res['status_code']}): {why}")
                 else:
                     err_msg = res.get("data", {}).get("error", {}).get("message", "Invalid credentials")
                     st.error(f"Login failed: {err_msg}")
