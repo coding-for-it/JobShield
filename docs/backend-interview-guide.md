@@ -14,7 +14,7 @@
 ### 2-minute version
 Say the 30-second version, then add:
 
-"The Streamlit app never touches the database. It only calls my REST API. The API checks the user's login token, validates the input, runs the checks, and saves the result in MySQL. The checks are plain rules, not machine learning, so every score can be explained: the user sees each signal that fired and the evidence for it. I write SQL directly using PyMySQL, with parameterized queries to prevent SQL injection, and I save a result together with its signals in one transaction. Passwords are hashed with bcrypt and login uses JWT tokens. There are 57 automated tests that run against a separate test database."
+"The Streamlit app never touches the database. It only calls my REST API. The API checks the user's login token, validates the input, runs the checks, and saves the result in MySQL. The checks are plain rules, not machine learning, so every score can be explained: the user sees each signal that fired and the evidence for it. I write SQL directly using PyMySQL, with parameterized queries to prevent SQL injection, and I save a result together with its signals in one transaction. Passwords are hashed with bcrypt and login uses JWT tokens. There are 127 automated tests that run against a separate test database."
 
 ---
 
@@ -135,7 +135,7 @@ If you can explain these 10 steps without notes, you can handle most questions.
 | `streamlit_app/` | `app.py` (login) + pages: Dashboard, Verify Job, Verify Email, Reports, Analytics |
 | `etl/` | Part B pipeline: `clean.py`, `load_postings.py`, `run_analysis.py`, `make_sample_data.py` (see `analytics-guide.md`) |
 | `sql/analysis/` | Part B: ten documented analysis queries |
-| `tests/` | 57 pytest tests; `conftest.py` prepares the test database |
+| `tests/` | 127 pytest tests; `conftest.py` prepares the test database |
 
 ---
 
@@ -393,7 +393,7 @@ How it works:
 
 ## 12. Testing
 
-- **57 tests** with pytest, in `tests/`: auth (7), companies (6), jobs (2), reports (2), verification logic + one API test (6), plus Part B: ETL cleaning (9), posting rule analyzer (7), analytics (18).
+- **127 tests** with pytest, in `tests/`: auth (7), companies (6), jobs (2), reports (2), verification logic + one API test (6), plus Part B: ETL cleaning (9), posting rule analyzer (7), analytics (18), then the posting check (29), the SSRF guard (14), and regression tests for review fixes (27).
 - `conftest.py` creates a **separate database `jobshield_test`** from `schema.sql` and empties every table before each test, so real data is never touched and tests don't affect each other.
 - Tests use FastAPI's `TestClient`, which calls the app without starting a server, against real MySQL. I use real MySQL instead of SQLite because SQL behaves differently across databases, and I want to catch real SQL mistakes.
 - Fixtures: `client`, and `auth_headers` (registers and logs in a test user).
@@ -471,7 +471,7 @@ Level comes from the total score (LOW to VERY_HIGH). Status is a summary of how 
 Add a keyword to a list in `email_analyzer.py`, or add a check in `SignalDetector` that creates a signal with a type, severity, evidence and score. The risk engine and database code don't change, because they work on any list of signals.
 
 **Q8. How does domain mismatch work, and where does it fail?**
-I take the sender's domain and the company's domain, reduce both to the base domain (last two parts), and compare. It fails for domains like `company.co.in` or `.co.uk`, where the "last two parts" is `co.in`. A proper fix is the Public Suffix List (the `tldextract` library). It also doesn't catch a lookalike like `techcorp-careers.com` unless the company's real domain is known, which is why the user gives the website or I find the company in my table.
+I take the sender's domain and the company's domain, reduce both to the base domain, and compare. I originally used the last two parts, which broke for `company.co.in` or `.co.uk` (the result was `co.in`), so a fake `.co.in` sender was never flagged. I fixed it with a short list of common multi-part suffixes; it is not the full Public Suffix List, so rare suffixes can still be wrong (the proper fix is the `tldextract` library). It also doesn't catch a lookalike like `techcorp-careers.com` unless the company's real domain is known, which is why the user gives the website or I find the company in my table.
 
 **Q9. What if the job website blocks your request?**
 The request is in `try/except` with a timeout, so the API never crashes. For the job check, a failed fetch simply means no page-text signals (a weakness; I could report "could not fetch" as its own signal). For the company check, it becomes an `UNREACHABLE_WEBSITE` signal.
@@ -543,7 +543,7 @@ Yes, that is a real gap. There are no roles, so any logged-in user can create, u
 In `.env`, which is in `.gitignore`. The code has a development default for convenience, and it must be changed in production.
 
 **Q30. Is there any security risk in fetching the URL the user gives you?**
-Yes: server-side request forgery (SSRF). Someone could submit an internal address (like `http://localhost:...` or a private IP) and make my server request it. I only read text and extract keywords, but a fix is to resolve the host and reject private and loopback IPs. I haven't implemented it yet.
+Yes, server-side request forgery (SSRF): someone could submit an internal address and make my server request it. I added a guard (`safe_http.py`): only http/https, the host is resolved and every address must be public (loopback, private, link-local, metadata and carrier-grade NAT ranges are refused), redirects are followed by hand and each hop is re-checked, and downloads are capped at 1 MB. What is still open: DNS rebinding (the address is checked just before connecting, not pinned to the connection) and there is no rate limiting.
 
 **Q31. Why bcrypt?**
 It's slow on purpose and salts each hash, so brute force and rainbow tables are impractical. SHA-256/MD5 are fast, which helps attackers.
@@ -571,7 +571,7 @@ FastAPI matches routes in order. If `{id}` came first, the word "search" would b
 ### Testing, Streamlit, Docker
 
 **Q38. How do you test?**
-57 pytest tests using FastAPI's TestClient against a real MySQL test database (`jobshield_test`), emptied before each test. Not covered: recruiters, profile update, internet-dependent checks, and the UI. I tested those manually.
+127 pytest tests using FastAPI's TestClient against a real MySQL test database (`jobshield_test`), emptied before each test. Internet-dependent checks are tested with a faked page fetch. Not covered: recruiter create/update (only the login rule is tested), profile update, and the UI. I tested those manually.
 
 **Q39. Why not SQLite for tests?**
 SQL behaviour differs between databases. Testing on MySQL catches real SQL errors.
@@ -588,7 +588,7 @@ Three containers: MySQL (loads `schema.sql` and `seed.sql` on first start, has a
 Put the API behind a reverse proxy with HTTPS, run several Uvicorn workers, add a connection pool, move scraping to a background job queue (so slow websites don't hold requests), cache repeated lookups, and use a managed MySQL.
 
 **Q43. What would you improve next?**
-In priority order: admin roles; block private IPs (SSRF); use confirmed reports to tune weights; a proper domain library for `.co.in`-style domains; turn the extra URL checks into signals; connection pooling; migrations; rate limiting.
+In priority order: admin roles; rate limiting; DNS-rebinding-proof fetching; use confirmed reports to tune weights; the full Public Suffix List for domain matching; connection pooling; migrations.
 
 **Q44. What was the hardest part?**
 Pick something true for you. Good options: designing the signal system so new rules need no other changes; making save-result-plus-signals atomic; handling websites that time out or block requests without crashing.
@@ -605,11 +605,11 @@ Add roles from the start, and design the schema migrations earlier.
 3. **Weights are my guesses,** not learned from data.
 4. **Job check uses only fee keywords.** The code also detects urgency and no-interview phrases, and the URL analyzer finds extra flags (too many subdomains, very long URL, suspicious words), but the job check doesn't turn those into signals. A failed page fetch is not reported as a signal.
 5. **Company check is shallow:** "uses https" is judged from the URL typed, not from a real certificate check; "has careers page" is a simple word search.
-6. **Domain comparison** breaks for `.co.in` / `.co.uk` style domains.
+6. **Domain comparison** uses a short list of multi-part suffixes (`.co.in`, `.co.uk`, ...), not the full Public Suffix List.
 7. **Jobs and recruiters are stored but not used by the verification logic.** `verification_results.job_id` is never filled. Only the `companies` table is used (email and company checks).
 8. **Reports** are stored but have no admin review and don't affect scores.
 9. **Tokens** can't be revoked before the 24-hour expiry.
-10. **SSRF risk** when fetching user-supplied URLs.
+10. **SSRF**: private/internal addresses are blocked, but DNS rebinding is not covered and there is no rate limiting.
 11. **Blocking DB calls** inside async routes; **no connection pool.**
 12. **`SECURITY_DEPOSIT` signals** don't trigger the "don't send money" advice (the advice only checks for "FEE" or "PAYMENT" in the signal type). Small bug.
 13. **No migrations;** `schema.sql` drops tables, so it's for fresh installs only.
@@ -654,7 +654,7 @@ Also have the `/docs` page ready (`http://127.0.0.1:8000/docs`) in case they ask
 | Fact | Value |
 | :--- | :--- |
 | Database tables | 9 (7 for the app + `job_postings`, `posting_signals` for the analysis) |
-| Automated tests | 57 (auth 7, companies 6, jobs 2, reports 2, verification 6, ETL clean 9, posting analyzer 7, analytics 18) |
+| Automated tests | 127 (auth 7, companies 6, jobs 2, reports 2, verification 6, ETL clean 9, posting analyzer 7, analytics 18, posting check 29, SSRF guard 14, review-fix regressions 27) |
 | Streamlit pages | 5 (Dashboard, Verify Job, Verify Email, Reports, Analytics) plus the login home |
 | Ports | UI 8501, API 8000, MySQL 3306 |
 | JWT | HS256, expires in 1440 min (24 h), `sub` = user id |

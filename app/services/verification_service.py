@@ -72,6 +72,21 @@ class VerificationService:
         result["recommended_actions"] = recommended_actions
         return result
 
+    @staticmethod
+    def _find_company(db: Connection, name: Optional[str]) -> Optional[Dict[str, Any]]:
+        """Find a known company by the name the user typed.
+        1) exact match (case-insensitive); 2) otherwise a "contains" match, but ONLY if it points to a single
+        company and the typed name is at least 4 characters. Never guess between several companies, because
+        a wrong company would give a wrong domain comparison. No LIKE, so '%' and '_' are just characters."""
+        name = (name or "").strip()
+        if not name:
+            return None
+        company = fetch_one(db, "SELECT * FROM companies WHERE LOWER(name) = LOWER(%s) ORDER BY id LIMIT 1", (name,))
+        if company or len(name) < 4:
+            return company
+        rows = fetch_all(db, "SELECT * FROM companies WHERE INSTR(LOWER(name), LOWER(%s)) > 0 ORDER BY id LIMIT 2", (name,))
+        return rows[0] if len(rows) == 1 else None
+
     # ---------- verify endpoints ----------
 
     @classmethod
@@ -83,7 +98,7 @@ class VerificationService:
         if company_domain:
             company = fetch_one(db, "SELECT * FROM companies WHERE domain = %s", (company_domain,))
         if not company:
-            company = fetch_one(db, "SELECT * FROM companies WHERE name LIKE %s", (f"%{req.company_name}%",))
+            company = cls._find_company(db, req.company_name)
 
         email_analysis = EmailAnalyzer.analyze_email(
             sender_email=req.sender_email,
@@ -106,50 +121,15 @@ class VerificationService:
 
     @classmethod
     async def verify_job(cls, db: Connection, user_id: int, req: JobVerificationRequest) -> Dict[str, Any]:
-        job_analysis = await JobAnalyzer.analyze_job_url(req.job_url)
+        # If the user names a company we already know, compare the job URL with that company's domain.
+        company = cls._find_company(db, req.company_name)
+        expected_domain = company["domain"] if company and company.get("domain") else None
 
-        signals = []
-        if not job_analysis.get("valid"):
-            signals.append(SignalDetector.create_signal(
-                signal_type="SUSPICIOUS_URL",
-                severity="HIGH",
-                title="Invalid or Malformed Job URL",
-                description=job_analysis.get("error", "URL format is invalid"),
-                evidence=f"Input URL: {req.job_url}",
-                score_impact=15,
-            ))
-        else:
-            url_info = job_analysis.get("url_analysis", {})
-            if url_info.get("is_ip_address"):
-                signals.append(SignalDetector.create_signal(
-                    signal_type="SUSPICIOUS_URL",
-                    severity="HIGH",
-                    title="URL Uses Raw IP Address Hostname",
-                    description="Legitimate company job portals use registered domain names, not raw IP addresses.",
-                    evidence=f"Hostname: {url_info.get('hostname')}",
-                    score_impact=20,
-                ))
-            if not url_info.get("is_https"):
-                signals.append(SignalDetector.create_signal(
-                    signal_type="SUSPICIOUS_URL",
-                    severity="MEDIUM",
-                    title="Unencrypted HTTP Connection",
-                    description="Job posting URL does not enforce secure HTTPS protocol.",
-                    evidence=f"URL: {req.job_url}",
-                    score_impact=10,
-                ))
-            if job_analysis.get("detected_payments"):
-                signals.append(SignalDetector.create_signal(
-                    signal_type="PAYMENT_REQUEST",
-                    severity="CRITICAL",
-                    title="Job Description Contains Payment/Fee Mentions",
-                    description="Job text references monetary payments or fees required from applicants.",
-                    evidence=f"Phrases: {', '.join(job_analysis['detected_payments'])}",
-                    score_impact=30,
-                ))
+        job_analysis = await JobAnalyzer.analyze_job_url(req.job_url, expected_domain)
+        signals = SignalDetector.detect_job_signals(job_analysis)
 
         return cls._save_verification(
-            db, user_id, "job", None, signals,
+            db, user_id, "job", company["id"] if company else None, signals,
             lambda level, score, status_: (
                 f"Job URL verification for '{req.job_url}'. Status: {status_}, Risk: {level} ({score}/100)."
             ),

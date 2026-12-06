@@ -1,5 +1,6 @@
 import httpx
 from typing import Dict, Any, Optional
+from app.verification.safe_http import FetchError, UnsafeURLError, safe_get
 from app.utils.validators import extract_domain, get_base_domain
 
 
@@ -33,16 +34,20 @@ class CompanyAnalyzer:
         has_contact_page = False
 
         try:
-            async with httpx.AsyncClient(timeout=5.0, follow_redirects=True, headers={"User-Agent": "JobShield-Verifier/1.0"}) as client:
-                response = await client.get(url)
-                status_code = response.status_code
-                if response.status_code < 400:
-                    reachable = True
-                    html_content = response.text.lower()
-                    if "career" in html_content or "job" in html_content or "join us" in html_content:
-                        has_careers_page = True
-                    if "contact" in html_content or "about" in html_content:
-                        has_contact_page = True
+            # safe_get refuses private/internal addresses, re-checks every redirect and caps the download
+            result = await safe_get(url, timeout=5.0, headers={"User-Agent": "JobShield-Verifier/1.0"})
+            status_code = result.status_code
+            if result.status_code < 400:
+                reachable = True
+                html_content = result.text.lower()
+                if "career" in html_content or "job" in html_content or "join us" in html_content:
+                    has_careers_page = True
+                if "contact" in html_content or "about" in html_content:
+                    has_contact_page = True
+        except UnsafeURLError as err:
+            error_msg = f"Not checked: {err}"
+        except FetchError as err:
+            error_msg = str(err)
         except httpx.TimeoutException:
             error_msg = "Connection timed out while reaching company website."
         except httpx.HTTPError as err:

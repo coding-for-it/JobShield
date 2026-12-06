@@ -127,6 +127,111 @@ class SignalDetector:
         return signals
 
     @classmethod
+    def detect_job_signals(cls, job_analysis: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """Signals for a job-posting URL check (URL structure + the text found on the page)."""
+        signals: List[Dict[str, Any]] = []
+
+        if job_analysis.get("blocked"):
+            signals.append(cls.create_signal(
+                signal_type="SUSPICIOUS_URL",
+                severity="HIGH",
+                title="URL Points to a Private or Internal Address",
+                description="A real job posting lives on the public internet. This address is private, local or "
+                            "internal, so it was not opened.",
+                evidence=job_analysis.get("error") or f"URL: {job_analysis.get('url')}",
+                score_impact=20,
+            ))
+            return signals
+
+        if not job_analysis.get("valid"):
+            signals.append(cls.create_signal(
+                signal_type="SUSPICIOUS_URL",
+                severity="HIGH",
+                title="Invalid or Malformed Job URL",
+                description=job_analysis.get("error", "URL format is invalid"),
+                evidence=f"Input URL: {job_analysis.get('url')}",
+                score_impact=15,
+            ))
+            return signals
+
+        url_info = job_analysis.get("url_analysis", {})
+        if url_info.get("is_ip_address"):
+            signals.append(cls.create_signal(
+                signal_type="SUSPICIOUS_URL",
+                severity="HIGH",
+                title="URL Uses Raw IP Address Hostname",
+                description="Legitimate company job portals use registered domain names, not raw IP addresses.",
+                evidence=f"Hostname: {url_info.get('hostname')}",
+                score_impact=20,
+            ))
+        if not url_info.get("is_https"):
+            signals.append(cls.create_signal(
+                signal_type="SUSPICIOUS_URL",
+                severity="MEDIUM",
+                title="Unencrypted HTTP Connection",
+                description="Job posting URL does not enforce secure HTTPS protocol.",
+                evidence=f"URL: {url_info.get('url')}",
+                score_impact=10,
+            ))
+        if url_info.get("domain_mismatch"):
+            signals.append(cls.create_signal(
+                signal_type="DOMAIN_MISMATCH",
+                severity="MEDIUM",
+                title="Job URL Domain Differs From the Company's Known Domain",
+                description="The posting is not on the company's own website or a well-known job platform. "
+                            "That can be legitimate (an agency or a smaller job board), so confirm on the "
+                            "company's official careers page.",
+                evidence=f"Job URL domain: {url_info.get('base_domain')} vs known company domain: "
+                         f"{url_info.get('expected_company_domain')}",
+                score_impact=10,
+            ))
+        if url_info.get("found_keywords"):
+            signals.append(cls.create_signal(
+                signal_type="SUSPICIOUS_URL",
+                severity="MEDIUM",
+                title="Suspicious Words in the URL",
+                description="The link contains wording typical of scam pages (fees, chat apps, quick money).",
+                evidence=f"Found: {', '.join(url_info['found_keywords'])}",
+                score_impact=10,
+            ))
+        if url_info.get("excessive_subdomains"):
+            signals.append(cls.create_signal(
+                signal_type="SUSPICIOUS_URL",
+                severity="LOW",
+                title="Unusually Many Subdomains",
+                description="Scam links often hide the real domain behind long chains of subdomains.",
+                evidence=f"Hostname: {url_info.get('hostname')}",
+                score_impact=5,
+            ))
+        if url_info.get("is_excessive_length"):
+            signals.append(cls.create_signal(
+                signal_type="SUSPICIOUS_URL",
+                severity="LOW",
+                title="Unusually Long URL",
+                description="Very long links can hide where they really lead. Many genuine job links are long "
+                            "too, so this is a weak signal.",
+                evidence=f"Length: {len(url_info.get('url') or '')} characters",
+                score_impact=5,
+            ))
+
+        if job_analysis.get("detected_payments"):
+            signals.append(cls.create_signal(
+                signal_type="PAYMENT_REQUEST",
+                severity="CRITICAL",
+                title="Job Description Contains Payment/Fee Mentions",
+                description="Job text references monetary payments or fees required from applicants.",
+                evidence=f"Phrases: {', '.join(job_analysis['detected_payments'])}",
+                score_impact=30,
+            ))
+        # urgency / "selected without interview" phrases found on the page (same rules as for emails)
+        text_facts = {
+            "detected_urgency": job_analysis.get("detected_urgency", []),
+            "detected_no_interview": job_analysis.get("detected_no_interview", []),
+        }
+        signals.extend(cls.detect_email_signals(text_facts))
+        return signals
+
+    @classmethod
     def detect_company_signals(cls, company_analysis_result: Dict[str, Any]) -> List[Dict[str, Any]]:
         signals = []
 

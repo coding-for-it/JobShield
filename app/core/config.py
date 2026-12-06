@@ -1,6 +1,11 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+# Only for local development. If JWT_SECRET_KEY is not set in .env the app falls back to this PUBLIC value,
+# which means anyone could forge login tokens. main.py logs a warning when that happens.
+DEFAULT_DEV_JWT_SECRET = "dev_secret_key_change_in_production_1234567890"
+
+
 class Settings(BaseSettings):
     PROJECT_NAME: str = "JobShield - Job & Company Verification Platform"
     VERSION: str = "1.0.0"
@@ -14,7 +19,7 @@ class Settings(BaseSettings):
     MYSQL_PASSWORD: str = "jobshield_pass"
 
     # JWT
-    JWT_SECRET_KEY: str = "dev_secret_key_change_in_production_1234567890"
+    JWT_SECRET_KEY: str = DEFAULT_DEV_JWT_SECRET
     JWT_ALGORITHM: str = "HS256"
     JWT_EXPIRE_MINUTES: int = 1440
 

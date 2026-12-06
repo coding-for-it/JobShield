@@ -6,8 +6,10 @@ from app.schemas.verification import (
     EmailVerificationRequest,
     JobVerificationRequest,
     CompanyVerificationRequest,
+    PostingVerificationRequest,
     VerificationResultResponse
 )
+from app.services.posting_service import PostingService
 from app.services.verification_service import VerificationService
 from app.api.deps import get_current_user
 
@@ -48,6 +50,20 @@ async def verify_company(
     Verify company website SSL/HTTPS status, domain accessibility, and presence of careers pages.
     """
     return await VerificationService.verify_company(db, current_user["id"], req)
+
+
+@router.post("/posting", response_model=VerificationResultResponse, status_code=status.HTTP_200_OK)
+def verify_posting(
+    req: PostingVerificationRequest,
+    db: Connection = Depends(get_db),
+    current_user: dict = Depends(get_current_user)
+):
+    """
+    Check a pasted job posting. Structure rules (no company profile / logo / screening questions)
+    are weighted using the labelled dataset loaded by the Part B ETL; falls back to default weights
+    when no real dataset is loaded.
+    """
+    return PostingService.verify_posting(db, current_user["id"], req)
 
 
 @router.get("/history", response_model=List[VerificationResultResponse])
